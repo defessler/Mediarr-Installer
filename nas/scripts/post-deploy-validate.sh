@@ -162,6 +162,7 @@ is_optin_enabled ENABLE_SHELFMARK     && CONTAINERS+=(shelfmark)
 is_optin_enabled ENABLE_AUDIOBOOKSHELF && CONTAINERS+=(audiobookshelf)
 is_optin_enabled ENABLE_READMEABOOK && CONTAINERS+=(readmeabook)
 is_optin_enabled ENABLE_ROMARR && CONTAINERS+=(romarr)
+is_optin_enabled ENABLE_ROMM && CONTAINERS+=(romm-db romm)
 
 for container in "${CONTAINERS[@]}"; do
     STATUS=$($RT inspect -f '{{.State.Status}}' "$container" 2>/dev/null)
@@ -540,6 +541,11 @@ is_optin_enabled ENABLE_READMEABOOK && check_url_lenient "ReadMeABook" "http://$
 # while the UI is still waiting for its first password.
 is_optin_enabled ENABLE_ROMARR && check_url_lenient "ROMarr" "http://$LAN_IP:49162/api/health" \
     "ROMarr loads its platform catalog on first boot — give it a moment, then re-run."
+# RomM (opt-in). /api/heartbeat needs no login. RomM only starts once its
+# MariaDB passes a healthcheck, then runs its migrations, so it's a slow first
+# boot rather than a broken one.
+is_optin_enabled ENABLE_ROMM && check_url_lenient "RomM" "http://$LAN_IP:49165/api/heartbeat" \
+    "RomM waits for its database and then runs its migrations on first boot — give it a minute or two, then re-run."
 
 # ── Plex External Access ──────────────────────────────────────────────────────
 
@@ -829,6 +835,7 @@ if is_enabled ENABLE_HOMEPAGE; then
         is_optin_enabled ENABLE_MYLAR  && EXPECTED_TILES+=("ENABLE_MYLAR:Mylar3")
         is_optin_enabled ENABLE_AUDIOBOOKSHELF && EXPECTED_TILES+=("ENABLE_AUDIOBOOKSHELF:Audiobookshelf")
         is_optin_enabled ENABLE_ROMARR && EXPECTED_TILES+=("ENABLE_ROMARR:ROMarr")
+        is_optin_enabled ENABLE_ROMM && EXPECTED_TILES+=("ENABLE_ROMM:RomM")
         # None of these has a Homepage WIDGET upstream (so no live stats), but
         # each gets an ordinary tile with a status dot, and this check is about
         # the tile existing, not about widget stats.

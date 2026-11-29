@@ -143,6 +143,16 @@ CONFIG_DIRS=(
     # ROMarr (opt-in). Its entrypoint chowns /config to PUID:PGID itself, but
     # pre-creating keeps the bind source from starting out root-owned.
     "$INSTALL_DIR/romarr/config"
+    # RomM (opt-in). Runs non-root via the `user:` directive with no chown of
+    # its own, like Audiobookshelf, so every folder it writes must be
+    # PUID:PGID-owned before first start. resources = covers and screenshots,
+    # assets = saves and states, bios = firmware, redis-data = its built-in
+    # Valkey's snapshots.
+    "$INSTALL_DIR/romm/resources"
+    "$INSTALL_DIR/romm/assets"
+    "$INSTALL_DIR/romm/config"
+    "$INSTALL_DIR/romm/bios"
+    "$INSTALL_DIR/romm/redis-data"
 )
 
 # ── Media and download directories ────────────────────────────────────────────
@@ -271,6 +281,12 @@ SELF_OWNED_DIRS=(
     "$INSTALL_DIR/readmeabook/cache"
     "$INSTALL_DIR/readmeabook/redis"
     "$INSTALL_DIR/readmeabook/pgdata"
+    # RomM's MariaDB data. Same story as pgdata: the mariadb entrypoint runs as
+    # root and chowns it to its own mysql user (UID 999) on every start.
+    "$INSTALL_DIR/romm/mysql"
+    # RomM's generated secrets. Owned and moded by the block right after this
+    # loop, never by apply_perms, whose 644 would make them world-readable.
+    "$INSTALL_DIR/romm/secrets"
 )
 
 echo "Creating config directories..."
@@ -282,6 +298,39 @@ for dir in "${SELF_OWNED_DIRS[@]}"; do
         echo "  Exists:  $dir"
     fi
 done
+
+# RomM's three secrets: the MariaDB root password, the password RomM logs in
+# to MariaDB with, and RomM's session-signing key. Generated once and never
+# rotated. They live in files rather than .env on purpose. MariaDB stores the
+# password in its database on first start and never reads it again, so a
+# changed value locks RomM out of its own data for good. The wizard rewrites
+# .env on every full run, and these files are the one place that can't
+# happen. Both images read them through *_FILE variables (see compose).
+#
+# Made unconditionally, whether RomM is on or not, so switching it on later
+# needs nothing extra. Hex only, so they're safe in any config syntax.
+# 0600 PUID:PGID. MariaDB reads its two as root before dropping privileges,
+# and RomM runs as PUID.
+ROMM_SECRETS="$INSTALL_DIR/romm/secrets"
+for secret in db_root_password db_password auth_secret_key; do
+    f="$ROMM_SECRETS/$secret"
+    if [ ! -s "$f" ]; then
+        value="$(openssl rand -hex 32 2>/dev/null \
+            || head -c 32 /dev/urandom 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+        if [ -z "$value" ]; then
+            echo "  ⚠ Couldn't generate RomM's $secret (no openssl, and /dev/urandom+od unavailable)."
+            continue
+        fi
+        ( umask 077 && printf '%s' "$value" > "$f" )
+        echo "  Generated RomM's $secret"
+    fi
+    chown "$PUID:$PGID" "$f" 2>/dev/null || true
+    chmod 600 "$f" 2>/dev/null || true
+done
+chown "$PUID:$PGID" "$ROMM_SECRETS" 2>/dev/null || true
+chmod 700 "$ROMM_SECRETS" 2>/dev/null || true
+unset ROMM_SECRETS secret f value
+
 for dir in "${CONFIG_DIRS[@]}"; do
     if [ ! -d "$dir" ]; then
         mkdir -p "$dir"

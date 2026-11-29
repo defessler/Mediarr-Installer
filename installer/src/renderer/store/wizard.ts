@@ -194,6 +194,9 @@ const defaultConfig: Partial<EnvFormValues> = {
   // ROMarr — OPT-IN, default OFF. setup-arr-config.py reads the API key
   // ROMarr generates for itself, so nothing to seed.
   ENABLE_ROMARR: 'false',
+  // RomM — OPT-IN, default OFF. Its admin reuses ARR_* and its DB secrets are
+  // generated on the NAS, so nothing to seed.
+  ENABLE_ROMM: 'false',
   // Write mode is ON once the report itself is on, so enabling LibrARRian
   // gives you the upgrade/shrink buttons out of the box. It keeps its own key
   // so the Configure screen can drop the page back to read-only. Note this is

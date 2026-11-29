@@ -56,6 +56,7 @@ const SERVICES: {
   { name: 'Audiobookshelf', port: '49161',   note: 'Audiobooks', icon: Headphones,      iconColor: 'text-emerald-300' },
   { name: 'ReadMeABook',  port: '49164',     note: 'Audiobooks auto', icon: Headphones, iconColor: 'text-emerald-500' },
   { name: 'ROMarr',       port: '49162',     note: 'Games',      icon: Gamepad2,        iconColor: 'text-red-400' },
+  { name: 'RomM',         port: '49165',     note: 'Play games', icon: Gamepad2,        iconColor: 'text-violet-400' },
 ]
 
 type ServiceHealth = 'unknown' | 'ok' | 'warn' | 'fail'
@@ -275,6 +276,7 @@ export function DoneScreen() {
     if (s.name === 'Audiobookshelf' && !isOptInEnabled(config.ENABLE_AUDIOBOOKSHELF)) return []
     if (s.name === 'ReadMeABook' && !isOptInEnabled(config.ENABLE_READMEABOOK)) return []
     if (s.name === 'ROMarr' && !isOptInEnabled(config.ENABLE_ROMARR)) return []
+    if (s.name === 'RomM' && !isOptInEnabled(config.ENABLE_ROMM)) return []
     return [s]
   })
 

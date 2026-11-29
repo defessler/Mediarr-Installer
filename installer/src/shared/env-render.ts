@@ -245,6 +245,12 @@ export interface EnvFormValues {
   ROMARR_IGDB_CLIENT_ID?: string
   ROMARR_IGDB_CLIENT_SECRET?: string
   ROMARR_STEAMGRIDDB_KEY?: string
+  /** Whether to install RomM: the game library and in-browser player on
+   *  ${LAN_IP}:49165, plus its MariaDB. setup-arr-config.py creates its admin
+   *  from ARR_USERNAME/ARR_PASSWORD and links ROMarr to it. Its database
+   *  secrets are generated into files on the NAS, never into .env. A missing
+   *  key counts as OFF. */
+  ENABLE_ROMM?: string
 
   // ── SABnzbd usenet provider (optional — added on first install)
   USENET_HOST?: string
@@ -691,6 +697,9 @@ export function renderEnv(v: EnvFormValues): string {
     line('ROMARR_IGDB_CLIENT_ID', v.ROMARR_IGDB_CLIENT_ID),
     line('ROMARR_IGDB_CLIENT_SECRET', v.ROMARR_IGDB_CLIENT_SECRET),
     line('ROMARR_STEAMGRIDDB_KEY', v.ROMARR_STEAMGRIDDB_KEY),
+    '# Game library and player (RomM, plus its MariaDB). OPT-IN; off by default.',
+    '# Admin login is ARR_USERNAME/ARR_PASSWORD. DB secrets live in romm/secrets.',
+    line('ENABLE_ROMM', isOptInEnabled(v.ENABLE_ROMM) ? 'true' : 'false'),
     '',
     '# SABnzbd usenet provider (optional)',
     line('USENET_HOST', v.USENET_HOST),

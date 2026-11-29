@@ -1,17 +1,19 @@
 ---
 title: "Game ROMs"
-description: "ROMarr: add a game to a Wanted list and it finds, downloads, and files the ROM by platform."
-lede: "The Sonarr pattern, pointed at game ROMs."
+description: "ROMarr finds and files game ROMs. RomM turns them into a library you can play in the browser."
+lede: "The Sonarr pattern, pointed at game ROMs, with a Plex for games on top."
 group: "Using your stack"
 order: 12
 ---
-This page is meant to talk about ROMarr and how to set it up.
+This page covers ROMarr and RomM and how to set them up.
 
 ROMarr is an *arr for game ROMs. You add a game to its Wanted list. It searches your indexers through Prowlarr, sends the best release to qBittorrent or SABnzbd, and files the finished ROM under `Media/Games/<platform>`.
 
-> **In one sentence:** turn on ROMarr, open it, and add a game to Wanted.
+RomM is where you play them. It's to games what Plex is to movies. It scans `Media/Games`, matches each file to a game, pulls in covers and descriptions, and plays most retro platforms right in your browser. See [RomM: Your Game Library](#romm-your-game-library) below.
 
-It's opt-in and off by default, like everything on the reading page. It's also marked beta. We've tested the wiring against ROMarr's own source. It hasn't run on a live NAS yet. Expect a rough edge or two.
+> **In one sentence:** turn on ROMarr and RomM, add a game to ROMarr's Wanted list, and play it in RomM once it lands.
+
+Both are opt-in and off by default, like everything on the reading page. Both are also marked beta. We've tested the wiring against each project's own source. Neither has run on a live NAS yet. Expect a rough edge or two.
 
 ## Turning It On
 
@@ -63,6 +65,30 @@ General-purpose indexers carry very little in the way of ROMs. Most of what ROMa
 
 Whether a given ROM is yours to download is also your call, not ours. The installer adds no game-specific sources for you.
 
+## RomM: Your Game Library
+
+Tick "RomM" under "Games" on the Configure screen, or set `ENABLE_ROMM=true` and re-run. It answers on `http://<NAS-IP>:49165`.
+
+What you get:
+
+- A library - Every game in `Media/Games` with its cover, screenshots and description, sorted by platform.
+- Play in the browser - Most retro consoles run right in the page, through EmulatorJS. Nothing to install on the device you play on.
+- Saves on the NAS - Saves and save states live in RomM, so you can pick a game up on another device.
+- Other devices - Handhelds and emulator frontends can pull games straight from it.
+
+### What the Installer Sets Up
+
+- Your login - RomM's admin is your arr username (or `admin` if you didn't set one) with `ARR_PASSWORD`. You sign straight in, with no setup screen. RomM wants a password of 6 or more characters. With a shorter one the installer warns and leaves the admin for you to create on RomM's first screen.
+- The library - `Media/Games` is mounted where RomM expects its ROMs, so the `<platform>` folders ROMarr makes are the ones RomM reads. A first scan runs straight after install.
+- New games - RomM watches the folder and scans again a few minutes after anything changes. There's a nightly rescan too, as a net under both.
+- The ROMarr link - With ROMarr on, ROMarr's library becomes a RomM one. ROMarr then tells RomM about each game it imports and links to the game's RomM page. If you set up your own library in ROMarr, the installer leaves it alone.
+- Metadata - Hasheous and LaunchBox need no account, so games get matched and get covers with no keys at all. LaunchBox's data downloads overnight, so expect better matches after the first night. The IGDB and SteamGridDB keys from the section above go to RomM as well.
+- Its database - RomM keeps its library in its own MariaDB container. The passwords are generated for you into `romm/secrets` in your install directory. They never go into `.env`, and they're never changed, because MariaDB only reads its password once.
+
+RomM works without ROMarr too. Copy ROMs into `Media/Games/<platform>` yourself and it picks them up. The platform folder names are RomM's short names, like `snes`, `gba`, `n64` or `psx`. RomM's [folder structure docs](https://docs.romm.app/latest/Getting-Started/Folder-Structure/) list them all.
+
+Note: we haven't yet checked that every platform folder name ROMarr writes matches the one RomM reads. ROMarr was built against RomM first, so they should line up. If a platform shows up empty in RomM, that's the first thing to look at.
+
 ## Or Just Drop Files In
 
 `Media/Games` works as a plain folder whether or not ROMarr is doing the finding:
@@ -71,10 +97,13 @@ Whether a given ROM is yours to download is also your call, not ours. The instal
 <your data root>/Media/Games/
 ```
 
-Check out ROMarr's own Settings → Libraries if you'd rather it filed into RomM, Gaseous, or Retrom. It supports all three. We don't install any of them. You'd point ROMarr at one you already run.
+ROMarr can also file into Gaseous or Retrom, under its own Settings → Libraries. We don't install either. You'd point ROMarr at one you already run.
 
 ## If Something Looks Wrong
 
 - ROMarr finds nothing at all - The Prowlarr link didn't land. The install log says so with a warning. Re-run the configure step. You can also add it by hand under ROMarr → Settings → Indexers with `http://prowlarr:9696` and the key from Prowlarr → Settings → General.
 - Downloads finish but never import - Look at the path mappings under ROMarr → Settings → General. They should match the two in the list above.
 - The tile is grey on the Done screen - ROMarr loads its platform catalog on first boot. Give it a minute and re-check.
+- RomM's tile is grey - RomM waits for its database, then runs its migrations, on first boot. That takes a minute or two. Re-check before you go digging.
+- RomM shows a setup screen instead of a login - The installer couldn't create the admin, and the install log says why. Usually `ARR_PASSWORD` is shorter than 6 characters. Create the admin on that screen, then link ROMarr to it under ROMarr → Settings → Libraries.
+- A game is in `Media/Games` but not in RomM - Its folder name probably isn't one RomM knows. Rename the platform folder to RomM's short name, or map the folder to a platform in RomM's library settings.

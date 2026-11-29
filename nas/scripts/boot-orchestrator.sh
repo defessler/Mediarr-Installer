@@ -250,6 +250,9 @@ esac
 case "$(env_val ENABLE_ROMARR | tr '[:upper:]' '[:lower:]')" in
     true|1|yes|on) PROFILES+=("romarr") ;;
 esac
+case "$(env_val ENABLE_ROMM | tr '[:upper:]' '[:lower:]')" in
+    true|1|yes|on) PROFILES+=("romm") ;;
+esac
 if [ "${#PROFILES[@]}" -gt 0 ]; then
     export COMPOSE_PROFILES="$(IFS=,; echo "${PROFILES[*]}")"
     log "COMPOSE_PROFILES=$COMPOSE_PROFILES"

@@ -563,6 +563,8 @@ is_optin_enabled ENABLE_READMEABOOK && PROFILES+=("readmeabook")
 # Game ROM automation (ROMarr) is OPT-IN too. Plain bridge service that hands
 # work to SABnzbd/qBittorrent, so no "vpn" sidecar.
 is_optin_enabled ENABLE_ROMARR && PROFILES+=("romarr")
+# Game library (RomM, plus its MariaDB) is OPT-IN too. One profile starts both.
+is_optin_enabled ENABLE_ROMM && PROFILES+=("romm")
 if [ ${#PROFILES[@]} -gt 0 ]; then
     export COMPOSE_PROFILES="$(IFS=,; echo "${PROFILES[*]}")"
     echo "  Services enabled: ${COMPOSE_PROFILES//,/, } (+ prowlarr always on)"
@@ -755,6 +757,8 @@ stop_disabled_services() {
         "audiobookshelf:ENABLE_AUDIOBOOKSHELF"
         "readmeabook:ENABLE_READMEABOOK"
         "romarr:ENABLE_ROMARR"
+        "romm:ENABLE_ROMM"
+        "romm-db:ENABLE_ROMM"
     )
     local pair container flag stopped=0
     for pair in "${pairs[@]}"; do
@@ -772,7 +776,7 @@ stop_disabled_services() {
            || [ "$flag" = "ENABLE_MYLAR" ] || [ "$flag" = "ENABLE_SHELFMARK" ] \
            || [ "$flag" = "ENABLE_LAZYLIBRARIAN" ] \
            || [ "$flag" = "ENABLE_AUDIOBOOKSHELF" ] || [ "$flag" = "ENABLE_READMEABOOK" ] \
-           || [ "$flag" = "ENABLE_ROMARR" ]; then
+           || [ "$flag" = "ENABLE_ROMARR" ] || [ "$flag" = "ENABLE_ROMM" ]; then
             is_optin_enabled "$flag" && continue
         else
             is_enabled "$flag" && continue
@@ -973,6 +977,9 @@ check_port_conflicts() {
     is_optin_enabled ENABLE_READMEABOOK && pairs+=("readmeabook:49164")
     # ROMarr (opt-in): published host port 49162 (container 6868).
     is_optin_enabled ENABLE_ROMARR && pairs+=("romarr:49162")
+    # RomM (opt-in): published host port 49165 (container 8080). romm-db
+    # publishes nothing.
+    is_optin_enabled ENABLE_ROMM && pairs+=("romm:49165")
     # Snapshot the listening sockets ONCE, up front. netstat is NOT
     # installed by default on Debian-12 / UGREEN UGOS (net-tools is a
     # separate package), so the old per-port `netstat -lnt 2>/dev/null`
@@ -1130,6 +1137,9 @@ wait_for_services() {
     # ROMarr is a Python app on its own image (su-exec entrypoint, not s6).
     # Same .State.Status signal. Its HTTP readiness is setup-arr-config.py's job.
     is_optin_enabled ENABLE_ROMARR && services="$services romarr"
+    # RomM waits on romm-db's healthcheck before compose starts it, so romm-db
+    # is listed first and the pair read "running" together once MariaDB is up.
+    is_optin_enabled ENABLE_ROMM && services="$services romm-db romm"
 
     echo ""
     echo "  Waiting for containers to become healthy..."

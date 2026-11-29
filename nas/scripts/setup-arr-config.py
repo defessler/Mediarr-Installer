@@ -28,6 +28,7 @@ Still requires manual setup after:
     Recyclarr   — Customise recyclarr.yml, then: docker exec recyclarr recyclarr sync
 """
 
+import base64
 import configparser
 import json
 import os
@@ -2022,7 +2023,74 @@ _ROMARR_METADATA = [
 ]
 
 
-def _romarr_library(base, key):
+def _romarr_our_library(row, kind):
+    """True when `row` is a library THIS installer made: a Folder at our path,
+    or a RomM on the romm container. Anything else is the user's."""
+    if str(row.get('type', '')).lower() != kind:
+        return False
+    at_our_path = str(row.get('path') or '').rstrip('/') == _ROMARR_LIBRARY_PATH
+    if kind == 'folder':
+        return at_our_path
+    # Both, because someone's own RomM can also be called `romm`. Ours files
+    # into the same Media/Games the Folder library did.
+    return at_our_path and _romarr_host(row) == 'romm'
+
+
+def romarr_library_plan(rows, romm=None, romm_enabled=None):
+    """Decide what ROMarr's library should be. Pure, so the rules are testable.
+
+    Returns (action, body): 'keep' with the row to test, 'save' with the body
+    to POST (an `id` in it updates that row), or 'off' when every library is
+    switched off.
+
+    With RomM on (`romm` is {'username','password','public_url'}), the
+    library is a RomM one, so ROMarr asks RomM to scan each import and links
+    each game to its RomM page. Our own Folder library is switched over IN
+    PLACE, keeping its id, so nothing filed under it moves. With RomM off, a
+    RomM library we made goes back to a plain Folder, so it doesn't point at a
+    container that isn't there. The user's own libraries are never touched.
+
+    `romm_enabled` is ENABLE_ROMM. It defaults to "on exactly when there are
+    credentials". It's passed separately so that RomM being switched on but not
+    answering this run (no credentials) leaves a RomM library alone instead of
+    reverting it."""
+    if romm_enabled is None:
+        romm_enabled = bool(romm)
+    mine_romm = next((r for r in rows if _romarr_our_library(r, 'romm')), None)
+    mine_folder = next((r for r in rows if _romarr_our_library(r, 'folder')), None)
+    if romm:
+        wanted = {
+            'type': 'romm', 'name': 'RomM', 'enable': True,
+            'url': 'http://romm:8080', 'public_url': romm.get('public_url', ''),
+            'path': _ROMARR_LIBRARY_PATH, 'layout': 'flat',
+            'username': romm['username'], 'password': romm['password'], 'api_key': '',
+        }
+        base_row = mine_romm or mine_folder
+        if base_row is not None:
+            # Rewritten every run: the password comes back masked, so
+            # resending it is how a changed ARR_PASSWORD reaches ROMarr.
+            # Its on/off switch is kept. A library the user switched off
+            # stays off, or ROMarr would start filing into two.
+            body = dict(base_row, **wanted)
+            body['enable'] = base_row.get('enable', True)
+            return 'save', body
+        if not rows:
+            return 'save', dict(wanted, is_default=True, platforms=[])
+    elif mine_romm is not None and not romm_enabled:
+        return 'save', dict(mine_romm, type='folder', name='Folder', url='',
+                            public_url='', username='', password='', api_key='')
+    lib = next((r for r in rows if r.get('enable', True)), None)
+    if lib is not None:
+        return 'keep', lib
+    if rows:
+        return 'off', None
+    return 'save', {
+        'type': 'folder', 'name': 'Folder', 'enable': True, 'url': '',
+        'path': _ROMARR_LIBRARY_PATH, 'is_default': True, 'platforms': [],
+    }
+
+
+def _romarr_library(base, key, romm=None, romm_enabled=None):
     """Make sure ROMarr has a library to import into, and that it can use it.
 
     Compose's LIBRARY_KIND/LIBRARY_PATH seed one on first boot, and unlike the
@@ -2030,33 +2098,37 @@ def _romarr_library(base, key):
     `compose up`. This is the net under it. ROMarr marks libraries as seeded
     whether or not it stored one, so an install that ever booted without those
     two variables has an empty Libraries page for good, and every finished
-    download then sits in the client with nowhere to go. Returns True when a
+    download then sits in the client with nowhere to go. With RomM on, the
+    library becomes a RomM one (romarr_library_plan). Returns True when a
     usable library is in place."""
     data = GET(base, key, "/api/v1/library/config")
     if data is None:
         warn("ROMarr: could not read its libraries, so the library was not checked.")
         return False
     rows = [r for r in (data.get('items') or []) if isinstance(r, dict)]
-    lib = next((r for r in rows if r.get('enable', True)), None)
-    if lib is not None:
+    action, lib = romarr_library_plan(rows, romm, romm_enabled)
+    if action == 'keep':
         skip(f"ROMarr: library ({lib.get('name') or lib.get('type')} → {lib.get('path')})")
-    elif rows:
+        if romm and str(lib.get('type', '')).lower() != 'romm':
+            info("ROMarr: you have your own library set, so it wasn't switched to RomM. "
+                 "RomM still finds new games through its folder watcher.")
+    elif action == 'off':
         # Theirs, and switched off on purpose. Adding a second one beside it
         # would start filing ROMs somewhere they didn't choose.
         warn("ROMarr: every library is switched off, so nothing can be imported. "
              "Enable one in ROMarr → Settings → Libraries.")
         return False
     else:
-        lib, code = POST_status(base, key, "/api/v1/library", {
-            'type': 'folder', 'name': 'Folder', 'enable': True, 'url': '',
-            'path': _ROMARR_LIBRARY_PATH, 'is_default': True, 'platforms': [],
-        })
-        if lib is None or not lib.get('id'):
-            warn(f"ROMarr: could not add a library (HTTP {code}), so finished "
-                 f"downloads have nowhere to go. Add a Folder library at "
-                 f"{_ROMARR_LIBRARY_PATH} in ROMarr → Settings → Libraries.")
+        label = 'RomM' if lib.get('type') == 'romm' else 'Folder'
+        saved, code = POST_status(base, key, "/api/v1/library", lib)
+        if saved is None or not saved.get('id'):
+            warn(f"ROMarr: could not save its {label} library (HTTP {code}), so finished "
+                 f"downloads may have nowhere to go. Check ROMarr → Settings → Libraries.")
             return False
-        ok(f"ROMarr: library added → {_ROMARR_LIBRARY_PATH}")
+        ok(f"ROMarr: {label} library {'updated' if lib.get('id') else 'added'} → {_ROMARR_LIBRARY_PATH}")
+        # Test what we sent, not ROMarr's answer, which masks the password as
+        # ********. The id lets ROMarr fill in any secret it already holds.
+        lib = dict(lib, id=saved['id'])
     # A stored row is not a working one. ROMarr's own test reports a path that
     # isn't mounted separately from a server it can't reach.
     verdict = POST(base, key, "/api/v1/library/test", lib)
@@ -2141,7 +2213,7 @@ def _romarr_selftest(base, key):
     return all_ok
 
 
-def configure_romarr(base, config_json, prowlarr_key, qb, sab_key, env=None):
+def configure_romarr(base, config_json, prowlarr_key, qb, sab_key, env=None, romm=None):
     """Point ROMarr at Prowlarr and the stack's download clients, then make
     sure it has a library, its metadata providers, and that all of it answers.
 
@@ -2155,7 +2227,9 @@ def configure_romarr(base, config_json, prowlarr_key, qb, sab_key, env=None):
     blank at `compose up`, so seeding would store an indexer with an empty key
     for good. The REST API has no such trap.
 
-    `qb` is (host, port, user, password) or None when qBittorrent is off."""
+    `qb` is (host, port, user, password) or None when qBittorrent is off.
+    `romm` is the (username, password) configure_romm returned, or None when
+    RomM is off or couldn't be set up. With it, ROMarr's library is a RomM one."""
     section("ROMarr")
     # ROMarr writes a generated key into romarr.json on first boot, at
     # settings._api_key, and saves at once (it's the one credential a script
@@ -2230,10 +2304,150 @@ def configure_romarr(base, config_json, prowlarr_key, qb, sab_key, env=None):
              ", ".join(f"{m['remote']} = {m['local']}" for m in missing))
         all_ok = False
 
-    all_ok &= _romarr_library(base, rom_key)
+    all_ok &= _romarr_library(base, rom_key, romm,
+                              is_optin_enabled(env or {}, 'ENABLE_ROMM'))
     _romarr_metadata(base, rom_key, env or {})
     all_ok &= _romarr_selftest(base, rom_key)
     return all_ok
+
+# ── RomM ──────────────────────────────────────────────────────────────────────
+
+# RomM's own rules for a username (utils/validation.py): 3 or more of
+# [a-zA-Z0-9_-]. It stores the name lowercased.
+_ROMM_USERNAME_RE = re.compile(r'^[a-zA-Z0-9_-]{3,255}$')
+
+
+def romm_admin_name(arr_user):
+    """The RomM admin name for this stack: ARR_USERNAME when RomM will take
+    it, else 'admin'. Lowercased, because RomM lowercases on create and its
+    login matches the stored name."""
+    name = (arr_user or '').strip()
+    return name.lower() if _ROMM_USERNAME_RE.match(name) else 'admin'
+
+
+def romm_password_ok(password):
+    """RomM's password rule: 6 to 255 ASCII characters."""
+    p = password or ''
+    return 6 <= len(p) <= 255 and p.isascii() and bool(p.strip())
+
+
+def _romm_call(base, path, method='GET', data=None, auth=None, cookie=None, csrf=None):
+    """One RomM request. Returns (json_or_None, status_or_None, set_cookies).
+
+    Not _safe_request, because RomM wants Basic auth or a CSRF cookie pair
+    rather than an X-Api-Key header, and the CSRF cookie comes back in a
+    Set-Cookie that _safe_request throws away."""
+    headers = {'Content-Type': 'application/json', 'Accept': 'application/json',
+               'User-Agent': 'setup-arr-config/1.0'}
+    if auth:
+        token = base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode()
+        headers['Authorization'] = f"Basic {token}"
+    if cookie:
+        headers['Cookie'] = cookie
+    if csrf:
+        headers['x-csrftoken'] = csrf
+    body = json.dumps(data).encode() if data is not None else None
+    req = Request(f"{base}{path}", data=body, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=20) as resp:
+            content = resp.read()
+            try:
+                parsed = json.loads(content) if content else {}
+            except ValueError:
+                parsed = {}
+            return parsed, resp.status, resp.headers.get_all('Set-Cookie') or []
+    except HTTPError as e:
+        return None, e.code, []
+    except (URLError, OSError):
+        return None, None, []
+
+
+def _romm_csrf(set_cookies):
+    """The romm_csrftoken value out of a response's Set-Cookie headers."""
+    for c in set_cookies:
+        first = c.split(';', 1)[0].strip()
+        if first.startswith('romm_csrftoken='):
+            return first[len('romm_csrftoken='):]
+    return None
+
+
+def configure_romm(base, arr_user, arr_pass):
+    """Give RomM its first admin, so nobody meets a setup screen, and start a
+    first library scan. Returns {'username', 'password', 'public_url'} for
+    ROMarr's RomM link when those credentials work, else None.
+
+    RomM has no env var for an admin. What it has is POST /api/users, which
+    takes no login while the install has no admin yet. That is how its own
+    first-run screen creates one. Its CSRF check still applies, so the call
+    sends back the romm_csrftoken cookie an earlier GET set, in the
+    x-csrftoken header as well. Once the admin exists, Basic auth works for
+    the rest and skips CSRF.
+
+    The admin is ARR_USERNAME / ARR_PASSWORD, the same login as the arrs. A
+    RomM that already has an admin is left alone. Warns, never fails: a RomM
+    that isn't set up costs the game library and nothing else."""
+    section("RomM")
+    # First boot is slow: compose holds RomM until MariaDB passes its
+    # healthcheck, then RomM runs its migrations before it serves anything.
+    deadline = time.time() + 300
+    cookies = []
+    while True:
+        _, code, cookies = _romm_call(base, "/api/heartbeat")
+        if code == 200 or time.time() >= deadline:
+            break
+        time.sleep(5)
+    if code != 200:
+        warn("RomM didn't answer within 5 minutes, so its admin wasn't created. "
+             "Re-run this step once it's up, or create the admin on RomM's own first screen.")
+        note_unreachable()
+        return None
+
+    user = romm_admin_name(arr_user)
+    if not romm_password_ok(arr_pass):
+        warn("RomM: ARR_PASSWORD isn't usable as a RomM password (it needs 6 or more "
+             "plain ASCII characters), so no admin was created. Create one on RomM's "
+             "first screen. ROMarr is not linked to RomM until then.")
+        return None
+    creds = (user, arr_pass)
+
+    _, code, _ = _romm_call(base, "/api/users/me", auth=creds)
+    if code == 200:
+        skip(f"RomM: admin '{user}'")
+    else:
+        csrf = _romm_csrf(cookies)
+        if not csrf:
+            # Without the cookie RomM's CSRF check answers 403, the same code
+            # as "an admin already exists", so say which it really is.
+            warn("RomM didn't hand out its CSRF cookie, so its admin couldn't be created. "
+                 "Create it on RomM's first screen, then re-run to link ROMarr.")
+            return None
+        result, code, _ = _romm_call(
+            base, "/api/users", 'POST',
+            {'username': user, 'email': '', 'password': arr_pass, 'role': 'admin'},
+            cookie=f"romm_csrftoken={csrf}", csrf=csrf)
+        if code == 403:
+            # An admin already exists and it isn't ours. Theirs wins.
+            warn(f"RomM already has an admin, and '{user}' with ARR_PASSWORD can't sign in. "
+                 "Left as it is. Link ROMarr to RomM yourself in ROMarr → Settings → Libraries.")
+            return None
+        if code not in (200, 201):
+            warn(f"RomM: couldn't create the admin (HTTP {code}). Create it on RomM's first screen.")
+            return None
+        _, code, _ = _romm_call(base, "/api/users/me", auth=creds)
+        if code != 200:
+            warn("RomM: the admin was created but can't sign in yet. Re-run this step.")
+            return None
+        ok(f"RomM: admin '{user}' created (same password as the arrs)")
+
+    # A first scan, so games already in Media/Games show up without anyone
+    # pressing Scan. Later imports are picked up by RomM's folder watcher.
+    _, code, _ = _romm_call(base, "/api/tasks/run/scan_library", 'POST', {}, auth=creds)
+    if code in (200, 201, 202):
+        ok("RomM: library scan started")
+    else:
+        info("RomM: couldn't start a library scan now. Its nightly rescan and "
+             "folder watcher will pick games up.")
+    return {'username': user, 'password': arr_pass, 'public_url': base}
 
 # ── Shelfmark ─────────────────────────────────────────────────────────────────
 
@@ -4784,6 +4998,10 @@ def render_homepage_services(env, ip):
         media.append(block("Kavita", f"http://{ip}:49157", "Ebook reader", "kavita.png"))
     if is_optin_enabled(env, 'ENABLE_AUDIOBOOKSHELF'):
         media.append(block("Audiobookshelf", f"http://{ip}:49161", "Audiobooks & podcasts", "audiobookshelf.png"))
+    # RomM is where the household plays what ROMarr fetched, so it's a media
+    # server here too. mdi- glyph, same reason as ROMarr's tile below.
+    if is_optin_enabled(env, 'ENABLE_ROMM'):
+        media.append(block("RomM", f"http://{ip}:49165", "Game library & player", "mdi-controller-classic"))
     if media:
         out.append("- Media:")
         out.extend(media)
@@ -5874,6 +6092,13 @@ def main():
     # validated at all; it's a user-preference default. See the
     # configure_qbittorrent() comment.
 
+    # ── RomM ──────────────────────────────────────────────────────────────────
+    # Before ROMarr, so ROMarr's RomM library has an admin to sign in as when
+    # ROMarr tests it.
+    ROMM_LINK = None
+    if is_optin_enabled(env, 'ENABLE_ROMM'):
+        ROMM_LINK = configure_romm(f"http://{LAN_IP}:49165", ARR_USER, ARR_PASS)
+
     # ── ROMarr ────────────────────────────────────────────────────────────────
     # After Prowlarr, because ROMarr needs Prowlarr's key rather than the other
     # way round, and after SABnzbd so its "romarr" category already exists.
@@ -5885,6 +6110,7 @@ def main():
             (QB_HOST, QB_PORT, QB_USER, QB_PASS) if is_enabled(env, 'ENABLE_QBITTORRENT') else None,
             SABNZBD_KEY if is_enabled(env, 'ENABLE_SABNZBD') else None,
             env,
+            ROMM_LINK,
         )
 
     # ── Shelfmark ─────────────────────────────────────────────────────────────

@@ -218,6 +218,7 @@ export const SERVICE_TOGGLES: ServiceToggle[] = [
   { key: 'ENABLE_AUDIOBOOKSHELF', label: 'Audiobookshelf', hint: 'Audiobooks & podcasts — own apps, auto-downloads podcasts', icon: Headphones, iconColor: 'text-emerald-300' , beta: true, group: 'reading' },
   { key: 'ENABLE_READMEABOOK', label: 'ReadMeABook',  hint: 'Audiobook automation — request books, watch series and authors', icon: Headphones, iconColor: 'text-emerald-500' , beta: true, group: 'reading' },
   { key: 'ENABLE_ROMARR',      label: 'ROMarr',       hint: 'Game ROM automation — the Sonarr of ROMs, uses your indexers', icon: Gamepad2, iconColor: 'text-red-400' , beta: true, group: 'games' },
+  { key: 'ENABLE_ROMM',        label: 'RomM',         hint: 'Game library & player — covers, saves, play in the browser', icon: Gamepad2, iconColor: 'text-violet-400' , beta: true, group: 'games' },
   { key: 'ENABLE_HOMEPAGE',    label: 'Homepage',     hint: 'Dashboard linking all the above',               icon: LayoutDashboard, iconColor: 'text-teal-400', group: 'extras' },
   { key: 'ENABLE_FLARESOLVERR', label: 'FlareSolverr', hint: 'CloudFlare bypass for indexers (auto-off on ARM)', icon: Shield,         iconColor: 'text-amber-300', group: 'extras' },
 ]
@@ -226,7 +227,7 @@ export const SERVICE_TOGGLES: ServiceToggle[] = [
 // ENABLE_<NAME> means OFF (isOptInEnabled, not isEnabled). Loading an
 // older .env without these keys must leave them UNCHECKED. Kept as one
 // shared set so the toggle grid and the group badge can't drift apart.
-export const OPT_IN_SERVICES = new Set<keyof EnvFormValues>(['ENABLE_SOULSEEK', 'ENABLE_PLAYLIST_SYNC', 'ENABLE_DISPATCHARR', 'ENABLE_LIBRARIAN', 'ENABLE_KOMGA', 'ENABLE_KAVITA', 'ENABLE_MYLAR', 'ENABLE_LAZYLIBRARIAN', 'ENABLE_SHELFMARK', 'ENABLE_AUDIOBOOKSHELF', 'ENABLE_READMEABOOK', 'ENABLE_ROMARR'])
+export const OPT_IN_SERVICES = new Set<keyof EnvFormValues>(['ENABLE_SOULSEEK', 'ENABLE_PLAYLIST_SYNC', 'ENABLE_DISPATCHARR', 'ENABLE_LIBRARIAN', 'ENABLE_KOMGA', 'ENABLE_KAVITA', 'ENABLE_MYLAR', 'ENABLE_LAZYLIBRARIAN', 'ENABLE_SHELFMARK', 'ENABLE_AUDIOBOOKSHELF', 'ENABLE_READMEABOOK', 'ENABLE_ROMARR', 'ENABLE_ROMM'])
 
 function ServicesSection({
   config, update,
@@ -1681,25 +1682,40 @@ export function ConfigureScreen() {
         id="games"
         title="Games"
         icon={<Gamepad2 size={20} className="text-red-400" strokeWidth={1.75} aria-hidden="true" />}
-        subtitle="ROMarr's cover and description sources"
+        subtitle="ROMarr and RomM cover and description sources"
         open={!!openGroups.games}
         onToggle={() => toggleGroup('games')}
       >
-        {isOptInEnabled(config.ENABLE_ROMARR as string | undefined) ? (
+        {isOptInEnabled(config.ENABLE_ROMARR as string | undefined) ||
+        isOptInEnabled(config.ENABLE_ROMM as string | undefined) ? (
           <section className="space-y-4">
-            <p className="text-sm text-slate-400">
-              ROMarr's search, download clients and library folder are set up for
-              you. What it can't get on its own is{' '}
-              <span className="font-medium text-slate-300">covers, descriptions and ratings</span>,
-              because every source for those needs a key of your own. All of these
-              are optional. Without any, games still download and file correctly,
-              they just show up as bare titles.
-            </p>
-            <Field
-              label="RAWG API key"
-              k="ROMARR_RAWG_KEY"
-              placeholder="Optional. The easy one: free, no approval"
-            />
+            {isOptInEnabled(config.ENABLE_ROMARR as string | undefined) && (
+              <p className="text-sm text-slate-400">
+                ROMarr's search, download clients and library folder are set up for
+                you. What it can't get on its own is{' '}
+                <span className="font-medium text-slate-300">covers, descriptions and ratings</span>,
+                because every source for those needs a key of your own. All of these
+                are optional. Without any, games still download and file correctly,
+                they just show up as bare titles.
+              </p>
+            )}
+            {isOptInEnabled(config.ENABLE_ROMM as string | undefined) && (
+              <p className="text-sm text-slate-400">
+                RomM is set up for you too. You sign in with your{' '}
+                <span className="font-medium text-slate-300">arr username and password</span>{' '}
+                (the password needs 6 or more characters), and it already gets
+                covers from Hasheous and LaunchBox, which need no key. The IGDB and
+                SteamGridDB keys below are used by RomM as well
+                {isOptInEnabled(config.ENABLE_ROMARR as string | undefined) ? ', and ROMarr hands each new game to RomM as it lands' : ''}.
+              </p>
+            )}
+            {isOptInEnabled(config.ENABLE_ROMARR as string | undefined) && (
+              <Field
+                label="RAWG API key"
+                k="ROMARR_RAWG_KEY"
+                placeholder="Optional. The easy one: free, no approval"
+              />
+            )}
             <div className="grid grid-cols-2 gap-4">
               <Field label="IGDB client ID" k="ROMARR_IGDB_CLIENT_ID" placeholder="Optional" />
               <Field label="IGDB client secret" k="ROMARR_IGDB_CLIENT_SECRET" type="password" placeholder="Needs the client ID too" />
@@ -1720,9 +1736,10 @@ export function ConfigureScreen() {
           </section>
         ) : (
           <p className="text-sm text-slate-500">
-            Game ROM automation is off. Enable{' '}
-            <span className="font-medium text-slate-300">ROMarr</span> in the
-            Services group above to configure it.
+            Games are off. Enable{' '}
+            <span className="font-medium text-slate-300">ROMarr</span> or{' '}
+            <span className="font-medium text-slate-300">RomM</span> in the
+            Services group above to configure them.
           </p>
         )}
       </CollapsibleGroup>

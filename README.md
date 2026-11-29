@@ -103,6 +103,7 @@ A self-hosted media automation stack running on a Synology DS1522+. Tell it what
 | **Audiobookshelf** | Opt-in — audiobooks & podcasts on `:49161`. Serves `Media/Audiobooks` with per-user position tracking and its own iOS/Android apps. Podcasts are the one thing it downloads itself, straight from RSS. Runs non-root via `user:`, so its config and metadata dirs are pre-chowned by setup-folders.sh |
 | **ReadMeABook** | Opt-in — audiobook automation on `:49164`. Request from an Audible-backed catalog, or watch a series or an author. Searches Prowlarr and imports into `Media/Audiobooks` for Audiobookshelf. Configured in its own first-run wizard, not by the installer. One image runs the app, PostgreSQL and Redis |
 | **ROMarr** | Opt-in — game ROM automation on `:49162`. Wanted list → Prowlarr search → qBittorrent or SABnzbd → filed under `Media/Games/<platform>`. Not a Prowlarr Application, so the installer writes the Prowlarr link, both download clients, the path mappings and a folder library into ROMarr through its own API, then has ROMarr test each one. Metadata providers (RAWG, IGDB, SteamGridDB) are written too when you supply their keys. Its login uses `ARR_PASSWORD`, or the first visitor sets one |
+| **RomM** | Opt-in — game library and in-browser player on `:49165`. Scans `Media/Games`, adds covers and descriptions (Hasheous and LaunchBox need no key), and plays most retro platforms in the browser, with saves kept on the NAS. The installer creates its admin from `ARR_USERNAME`/`ARR_PASSWORD`, starts a first scan, and switches ROMarr's library to RomM so each import gets scanned. Runs its own MariaDB, whose passwords are generated into `romm/secrets` rather than `.env` |
 | **LibrARRian** | Opt-in — storage report on `:8890`. Reads size and quality out of Sonarr/Radarr/Lidarr, ranks your biggest items by bytes-per-hour (which finds bloated remuxes, where raw size only finds long shows), shows space by quality tier, and flags what is large and never played when Tautulli or Jellyfin can tell it. Sort any column, filter by size or by bytes-per-hour. Write mode is on by default so it can re-grab items at a different quality, with deletes gated behind a configured Recycle Bin. `LIBRARIAN_ALLOW_ACTIONS=false` makes it a read-only report |
 
 ### Key concepts
@@ -284,6 +285,7 @@ rm /volume1/docker/media/.setup.lock
 | ROMarr       | http://192.168.1.242:49162       |
 | Shelfmark    | http://192.168.1.242:49163       |
 | ReadMeABook  | http://192.168.1.242:49164       |
+| RomM         | http://192.168.1.242:49165       |
 
 ### Internal Hostnames
 

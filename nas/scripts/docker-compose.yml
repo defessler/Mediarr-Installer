@@ -1165,8 +1165,9 @@ services:
       # password is stored, so changing ARR_PASSWORD later doesn't change it.
       # Left blank, the first visitor to the web UI sets the password.
       - ROMARR_PASSWORD=${ARR_PASSWORD:-}
-      # A plain folder library. RomM/Gaseous/Retrom are options in its own
-      # Settings -> Libraries if you run one of those yourself.
+      # A plain folder library on first boot. With ENABLE_ROMM on,
+      # setup-arr-config.py switches it to a RomM library in place, so ROMarr
+      # asks RomM to scan each import.
       - LIBRARY_KIND=folder
       - LIBRARY_PATH=/data/Media/Games
     ports:
@@ -1178,6 +1179,98 @@ services:
       # qBit's /downloads and SABnzbd's /data/complete are remote path
       # mappings setup-arr-config.py adds, exactly as it does for Sonarr.
       - ${DATA_ROOT}:/data
+    logging: *logging
+    restart: unless-stopped
+
+  # RomM (opt-in): the library and player for what ROMarr downloads. It scans
+  # Media/Games, matches each file to a game, pulls covers and descriptions,
+  # and plays most retro platforms right in the browser. ROMarr files a game as
+  # Games/<platform>/<file>, and RomM's default layout is roms/{platform}/{game},
+  # so mounting Games AT /romm/library/roms lines the two up with no config.yml.
+  #
+  # Two containers: RomM itself (which runs its own Valkey inside) and the
+  # MariaDB it keeps its library in. MariaDB is pinned to the 11.4 LTS line.
+  # :latest would move it a major version on some future pull, and a MariaDB
+  # major upgrade wants a deliberate step, not a surprise on an update.
+  #
+  # The three secrets come from files setup-folders.sh generates once, through
+  # the *_FILE form both images support, never from .env. See the comment
+  # there for why a rotated DB password would lock RomM out of its own data.
+  romm-db:
+    image: mariadb:11.4
+    container_name: romm-db
+    profiles: ["romm"]
+    networks: [media]
+    security_opt: *security
+    # No ports: only RomM talks to it, over the media network.
+    environment:
+      - MARIADB_ROOT_PASSWORD_FILE=/run/romm-secrets/db_root_password
+      - MARIADB_DATABASE=romm
+      - MARIADB_USER=romm-user
+      - MARIADB_PASSWORD_FILE=/run/romm-secrets/db_password
+      - TZ=${TZ}
+    volumes:
+      # Owned by the image's mysql user (999), which its entrypoint sets on
+      # every start. setup-folders.sh makes it without a chown and the
+      # wizard's prep step skips it (PREP_SKIP_PATHS).
+      - ${INSTALL_DIR}/romm/mysql:/var/lib/mysql
+      - ${INSTALL_DIR}/romm/secrets:/run/romm-secrets:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+    restart: unless-stopped
+
+  romm:
+    image: rommapp/romm:latest
+    container_name: romm
+    profiles: ["romm"]
+    networks: [media]
+    security_opt: *security
+    # The image starts as root by default and runs its app as root, so files
+    # it writes would land root-owned. It supports running as any user (nginx
+    # then skips its own privilege drop), so it runs as PUID:PGID like
+    # Audiobookshelf. Every folder below is pre-chowned by setup-folders.sh.
+    user: "${PUID}:${PGID}"
+    depends_on:
+      romm-db:
+        condition: service_healthy
+    environment:
+      - TZ=${TZ}
+      - DB_HOST=romm-db
+      - DB_NAME=romm
+      - DB_USER=romm-user
+      - DB_PASSWD_FILE=/run/romm-secrets/db_password
+      - ROMM_AUTH_SECRET_KEY_FILE=/run/romm-secrets/auth_secret_key
+      # Metadata. Hasheous and LaunchBox need no account, so a game gets
+      # matched and gets a cover even with no keys at all. IGDB and
+      # SteamGridDB reuse the keys ROMarr takes, since they're the same
+      # accounts. Blank is fine: RomM just leaves that source off.
+      - HASHEOUS_API_ENABLED=true
+      - LAUNCHBOX_API_ENABLED=true
+      - ENABLE_SCHEDULED_UPDATE_LAUNCHBOX_METADATA=true
+      - IGDB_CLIENT_ID=${ROMARR_IGDB_CLIENT_ID:-}
+      - IGDB_CLIENT_SECRET=${ROMARR_IGDB_CLIENT_SECRET:-}
+      - STEAMGRIDDB_API_KEY=${ROMARR_STEAMGRIDDB_KEY:-}
+      # New games show up without anyone pressing Scan. ROMarr also asks RomM
+      # to scan after each import, and the nightly rescan is the net under both.
+      - ENABLE_RESCAN_ON_FILESYSTEM_CHANGE=true
+      - ENABLE_SCHEDULED_RESCAN=true
+    ports:
+      - ${LAN_IP}:49165:8080
+    volumes:
+      # The ROM library ROMarr fills. NOT :ro, because RomM's own upload
+      # button writes here too.
+      - ${DATA_ROOT}/Media/Games:/romm/library/roms
+      - ${INSTALL_DIR}/romm/bios:/romm/library/bios
+      - ${INSTALL_DIR}/romm/resources:/romm/resources
+      - ${INSTALL_DIR}/romm/assets:/romm/assets
+      - ${INSTALL_DIR}/romm/config:/romm/config
+      - ${INSTALL_DIR}/romm/redis-data:/redis-data
+      - ${INSTALL_DIR}/romm/secrets:/run/romm-secrets:ro
     logging: *logging
     restart: unless-stopped
 

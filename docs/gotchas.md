@@ -29,6 +29,15 @@ number below was re-checked against the tree that day.
   in `stop_disabled_services` in `setup.sh`. The Update path doesn't run `setup.sh`, so an
   install updated that way keeps the old container until a full re-run. LazyLibrarian
   was the worked case in v0.33.0 and came back as an opt-in in v0.33.1.
+- A database container's data folder belongs to the image's own user, not PUID.
+  ReadMeABook's `pgdata` (postgres 102) and RomM's `mysql` (mysql 999) are re-owned by
+  their entrypoints on every start. `setup-folders.sh` makes them without a chown and the
+  wizard's prep step skips them (`PREP_SKIP_PATHS`). Re-owning a running database's
+  files locks it out of them.
+- A generated database password must never rotate. MariaDB stores it in its data on
+  first start and never reads it again. RomM's secrets live in files under
+  `romm/secrets`, read through `*_FILE` variables, because the wizard rewrites `.env`
+  on every full run.
 - Synology's Docker refuses a bind-mount source that doesn't exist, where most other
   Docker builds create it. Every `${INSTALL_DIR}` and `${DATA_ROOT}` source in compose
   has to be made by `setup-folders.sh` first. `bind-sources-created.test.ts` pins it,

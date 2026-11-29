@@ -88,6 +88,10 @@ export const envObject = z.object({
   ROMARR_IGDB_CLIENT_ID: optStr,
   ROMARR_IGDB_CLIENT_SECRET: optStr,
   ROMARR_STEAMGRIDDB_KEY: optStr,
+  // OPT-IN (default off). Its admin is ARR_USERNAME/ARR_PASSWORD and its
+  // database secrets are generated on the NAS into files, so nothing here to
+  // require.
+  ENABLE_ROMM: optStr,
   // Re-grab actions (upgrade / shrink). Explicit-true only, and gated
   // separately from ENABLE_LIBRARIAN on purpose: LibrARRian has no auth,
   // so turning the report on must not also hand everyone on the LAN a

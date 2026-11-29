@@ -24,9 +24,12 @@ const ARR_PY = join(NAS_SCRIPTS, 'setup-arr-config.py')
 
 const NAMES = [
   '_ROMARR_OUR_HOSTS', '_ROMARR_PATH_MAPPINGS', '_romarr_host', '_romarr_upsert',
-  '_ROMARR_LIBRARY_PATH', '_ROMARR_METADATA', '_romarr_library', '_romarr_metadata',
-  '_romarr_selftest', 'configure_romarr',
+  '_ROMARR_LIBRARY_PATH', '_ROMARR_METADATA', '_romarr_our_library', 'romarr_library_plan',
+  '_romarr_library', '_romarr_metadata', '_romarr_selftest', 'configure_romarr',
 ]
+
+type RommLink = { username: string; password: string; public_url: string }
+const ROMM: RommLink = { username: 'admin', password: 'arrpass', public_url: 'http://nas:49165' }
 
 type Row = Record<string, unknown>
 type Store = {
@@ -45,6 +48,9 @@ function run(opts: {
   env?: Record<string, string>
   /** Row types whose Test ROMarr answers with ok:false. */
   failing?: string[]
+  /** What configure_romm handed over: credentials, or null when RomM is off
+   *  or didn't answer. ENABLE_ROMM in `env` says which of those two it is. */
+  romm?: RommLink | null
 }): Outcome {
   const store: Store = {
     indexers: [], download_clients: [], remote_path_mappings: [],
@@ -66,6 +72,7 @@ function run(opts: {
     "for lvl in ('ok', 'warn', 'fail', 'info', 'skip'):",
     '    ns[lvl] = (lambda l: lambda m: log.append([l, m]))(lvl)',
     "ns['section'] = lambda t: None",
+    "ns['is_optin_enabled'] = lambda env, k: str(env.get(k, '')).strip().lower() in ('true', '1', 'yes', 'on')",
     "ns['wait_ready'] = lambda *a, **k: True",
     "def _unreach(): counts['unreachable'] += 1",
     "ns['note_unreachable'] = _unreach",
@@ -115,7 +122,8 @@ function run(opts: {
     `PK = json.loads(${JSON.stringify(JSON.stringify(opts.prowlarrKey === undefined ? 'PROWKEY' : opts.prowlarrKey))})`,
     `SK = json.loads(${JSON.stringify(JSON.stringify(opts.sabKey === undefined ? 'SABKEY' : opts.sabKey))})`,
     `ENV = json.loads(${JSON.stringify(JSON.stringify(opts.env ?? {}))})`,
-    "ret = ns['configure_romarr']('http://nas:49162', '/i/romarr/config/romarr.json', PK, tuple(QB) if QB else None, SK, ENV)",
+    `ROMM = json.loads(${JSON.stringify(JSON.stringify(opts.romm ?? null))})`,
+    "ret = ns['configure_romarr']('http://nas:49162', '/i/romarr/config/romarr.json', PK, tuple(QB) if QB else None, SK, ENV, ROMM)",
     "print(json.dumps({'ret': ret, 'store': STORE, 'posts': posts, 'puts': counts['puts'], 'log': log, 'unreachable': counts['unreachable']}))",
   ].join('\n')
   return JSON.parse(runPython(program).stdout.trim())
@@ -229,6 +237,69 @@ describe.skipIf(!PYTHON)('ROMarr wiring', () => {
     const o = run({ failing: ['folder'] })
     expect(o.ret).toBe(false)
     expect(warnings(o)).toContain('does not work')
+  })
+
+  // ── RomM library ───────────────────────────────────────────────────────
+  // With RomM on, ROMarr's library is a RomM one, so ROMarr asks RomM to scan
+  // each import. Switching must never move what's already filed, and must
+  // never touch a library the user set up themselves.
+
+  const rommOn = { ENABLE_ROMM: 'true' }
+
+  it('switches our Folder library to RomM in place, keeping its id', () => {
+    const first = run({})
+    const id = first.store.libraries[0].id
+    const o = run({ store: first.store, env: rommOn, romm: ROMM })
+    expect(o.store.libraries).toHaveLength(1)
+    expect(o.store.libraries[0]).toMatchObject({
+      id, type: 'romm', url: 'http://romm:8080', path: '/data/Media/Games', layout: 'flat',
+      username: 'admin', password: 'arrpass', public_url: 'http://nas:49165', is_default: true,
+    })
+  })
+
+  it('adds a RomM library on a fresh install with RomM on', () => {
+    const o = run({ env: rommOn, romm: ROMM })
+    expect(o.store.libraries).toHaveLength(1)
+    expect(o.store.libraries[0]).toMatchObject({ type: 'romm', is_default: true, path: '/data/Media/Games' })
+  })
+
+  it('resends the password on a re-run, so a changed ARR_PASSWORD reaches ROMarr', () => {
+    const first = run({ env: rommOn, romm: ROMM })
+    const again = run({ store: first.store, env: rommOn, romm: { ...ROMM, password: 'changed' } })
+    expect(again.store.libraries).toHaveLength(1)
+    expect(again.store.libraries[0].password).toBe('changed')
+  })
+
+  it('turns our RomM library back into a Folder when RomM is switched off', () => {
+    const on = run({ env: rommOn, romm: ROMM })
+    const off = run({ store: on.store })
+    expect(off.store.libraries).toHaveLength(1)
+    expect(off.store.libraries[0]).toMatchObject({
+      id: on.store.libraries[0].id, type: 'folder', path: '/data/Media/Games', url: '', password: '',
+    })
+  })
+
+  it('leaves our RomM library alone when RomM is on but did not answer this run', () => {
+    // A slow first boot must not undo the link it set up last time.
+    const on = run({ env: rommOn, romm: ROMM })
+    const flaky = run({ store: on.store, env: rommOn, romm: null })
+    expect(flaky.store.libraries).toEqual(on.store.libraries)
+  })
+
+  it('keeps our library switched off when the user turned it off', () => {
+    // Re-enabling it would have ROMarr filing into two libraries.
+    const off = { id: 'L1', type: 'folder', name: 'Folder', enable: false, path: '/data/Media/Games' }
+    const mine = { id: 'L2', type: 'folder', name: 'Mine', enable: true, path: '/data/Elsewhere' }
+    const o = run({ store: { libraries: [off, mine] }, env: rommOn, romm: ROMM })
+    expect(o.store.libraries.find((r) => r.id === 'L1')).toMatchObject({ type: 'romm', enable: false })
+    expect(o.store.libraries.find((r) => r.id === 'L2')).toEqual(mine)
+  })
+
+  it("doesn't switch the user's own library to RomM", () => {
+    const theirs = { id: 'L1', type: 'folder', name: 'Mine', enable: true, path: '/data/Elsewhere' }
+    const o = run({ store: { libraries: [theirs] }, env: rommOn, romm: ROMM })
+    expect(o.store.libraries).toEqual([theirs])
+    expect(o.log.some(([l, m]) => l === 'info' && m.includes("wasn't switched to RomM"))).toBe(true)
   })
 
   // ── Metadata providers ─────────────────────────────────────────────────
