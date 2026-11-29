@@ -34,6 +34,15 @@ number below was re-checked against the tree that day.
   their entrypoints on every start. `setup-folders.sh` makes them without a chown and the
   wizard's prep step skips them (`PREP_SKIP_PATHS`). Re-owning a running database's
   files locks it out of them.
+- ROMarr's API silently drops a setting it doesn't list in `DEFAULT_SETTINGS`.
+  `decompress_path`, which its Tasks → Decompress button reads, is one. `PUT
+  /api/v1/config` answers 200 and stores nothing, so the installer writes it into
+  `romarr.json` with the container stopped (`_romarr_set_decompress_path`). ROMarr saves
+  its whole settings from memory, so a write under a running container is lost on its next
+  save. Even with the path set, the Tasks button only previews, because ROMarr's UI
+  always sends `dry_run=true`. Without the path it "finishes" at once having done
+  nothing, which was the reported symptom. The real run is an API call with
+  `dry_run=false`, which is what `romarr-decompress.sh --apply` makes.
 - A generated database password must never rotate. MariaDB stores it in its data on
   first start and never reads it again. RomM's secrets live in files under
   `romm/secrets`, read through `*_FILE` variables, because the wizard rewrites `.env`

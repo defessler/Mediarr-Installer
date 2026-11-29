@@ -6,7 +6,7 @@ import {
   FileText, ChevronDown, AlertTriangle,
   LayoutDashboard, PlaySquare, Tv, Film, Music, Radar, Captions,
   Newspaper, Download, MessageSquare, BarChart3, Shield, Music2, Radio, HardDrive,
-  BookOpen, BookMarked, BookCopy, Library, Headphones, Gamepad2,
+  BookOpen, BookMarked, BookCopy, Library, Headphones, Gamepad2, Package,
   type LucideIcon,
 } from 'lucide-react'
 import { useWizard } from '../store/wizard.js'
@@ -57,6 +57,7 @@ const SERVICES: {
   { name: 'ReadMeABook',  port: '49164',     note: 'Audiobooks auto', icon: Headphones, iconColor: 'text-emerald-500' },
   { name: 'ROMarr',       port: '49162',     note: 'Games',      icon: Gamepad2,        iconColor: 'text-red-400' },
   { name: 'RomM',         port: '49165',     note: 'Play games', icon: Gamepad2,        iconColor: 'text-violet-400' },
+  { name: 'Compressatorium', port: '49166',  note: 'Decompress', icon: Package,        iconColor: 'text-amber-400' },
 ]
 
 type ServiceHealth = 'unknown' | 'ok' | 'warn' | 'fail'
@@ -277,6 +278,7 @@ export function DoneScreen() {
     if (s.name === 'ReadMeABook' && !isOptInEnabled(config.ENABLE_READMEABOOK)) return []
     if (s.name === 'ROMarr' && !isOptInEnabled(config.ENABLE_ROMARR)) return []
     if (s.name === 'RomM' && !isOptInEnabled(config.ENABLE_ROMM)) return []
+    if (s.name === 'Compressatorium' && !isOptInEnabled(config.ENABLE_COMPRESSATORIUM)) return []
     return [s]
   })
 

@@ -52,6 +52,8 @@ const VARIANTS: EnvFormValues[] = [
     ENABLE_READMEABOOK: 'true',
     ENABLE_ROMARR: 'true',
     ENABLE_ROMM: 'true',
+    ENABLE_COMPRESSATORIUM: 'true',
+    COMPRESSATORIUM_TOKEN: 'tok',
     ROMARR_RAWG_KEY: 'rawgkey',
     ROMARR_IGDB_CLIENT_ID: 'igdbid',
     ROMARR_IGDB_CLIENT_SECRET: 'igdbsecret',

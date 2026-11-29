@@ -219,6 +219,7 @@ export const SERVICE_TOGGLES: ServiceToggle[] = [
   { key: 'ENABLE_READMEABOOK', label: 'ReadMeABook',  hint: 'Audiobook automation — request books, watch series and authors', icon: Headphones, iconColor: 'text-emerald-500' , beta: true, group: 'reading' },
   { key: 'ENABLE_ROMARR',      label: 'ROMarr',       hint: 'Game ROM automation — the Sonarr of ROMs, uses your indexers', icon: Gamepad2, iconColor: 'text-red-400' , beta: true, group: 'games' },
   { key: 'ENABLE_ROMM',        label: 'RomM',         hint: 'Game library & player — covers, saves, play in the browser', icon: Gamepad2, iconColor: 'text-violet-400' , beta: true, group: 'games' },
+  { key: 'ENABLE_COMPRESSATORIUM', label: 'Compressatorium', hint: 'Decompress NSZ, CHD and RVZ games for ROMarr (Switch needs your prod.keys)', icon: Package, iconColor: 'text-amber-400', beta: true, group: 'games' },
   { key: 'ENABLE_HOMEPAGE',    label: 'Homepage',     hint: 'Dashboard linking all the above',               icon: LayoutDashboard, iconColor: 'text-teal-400', group: 'extras' },
   { key: 'ENABLE_FLARESOLVERR', label: 'FlareSolverr', hint: 'CloudFlare bypass for indexers (auto-off on ARM)', icon: Shield,         iconColor: 'text-amber-300', group: 'extras' },
 ]
@@ -227,7 +228,7 @@ export const SERVICE_TOGGLES: ServiceToggle[] = [
 // ENABLE_<NAME> means OFF (isOptInEnabled, not isEnabled). Loading an
 // older .env without these keys must leave them UNCHECKED. Kept as one
 // shared set so the toggle grid and the group badge can't drift apart.
-export const OPT_IN_SERVICES = new Set<keyof EnvFormValues>(['ENABLE_SOULSEEK', 'ENABLE_PLAYLIST_SYNC', 'ENABLE_DISPATCHARR', 'ENABLE_LIBRARIAN', 'ENABLE_KOMGA', 'ENABLE_KAVITA', 'ENABLE_MYLAR', 'ENABLE_LAZYLIBRARIAN', 'ENABLE_SHELFMARK', 'ENABLE_AUDIOBOOKSHELF', 'ENABLE_READMEABOOK', 'ENABLE_ROMARR', 'ENABLE_ROMM'])
+export const OPT_IN_SERVICES = new Set<keyof EnvFormValues>(['ENABLE_SOULSEEK', 'ENABLE_PLAYLIST_SYNC', 'ENABLE_DISPATCHARR', 'ENABLE_LIBRARIAN', 'ENABLE_KOMGA', 'ENABLE_KAVITA', 'ENABLE_MYLAR', 'ENABLE_LAZYLIBRARIAN', 'ENABLE_SHELFMARK', 'ENABLE_AUDIOBOOKSHELF', 'ENABLE_READMEABOOK', 'ENABLE_ROMARR', 'ENABLE_ROMM', 'ENABLE_COMPRESSATORIUM'])
 
 function ServicesSection({
   config, update,
@@ -1707,6 +1708,20 @@ export function ConfigureScreen() {
                 covers from Hasheous and LaunchBox, which need no key. The IGDB and
                 SteamGridDB keys below are used by RomM as well
                 {isOptInEnabled(config.ENABLE_ROMARR as string | undefined) ? ', and ROMarr hands each new game to RomM as it lands' : ''}.
+              </p>
+            )}
+            {isOptInEnabled(config.ENABLE_COMPRESSATORIUM as string | undefined) && (
+              <p className="text-sm text-slate-400">
+                Compressatorium is wired to ROMarr, so ROMarr can turn NSZ, CHD and RVZ
+                files back into NSP, ISO and BIN/CUE. ROMarr's Tasks button only previews
+                that. The real run is{' '}
+                <span className="font-mono text-slate-300">scripts/romarr-decompress.sh --apply</span>{' '}
+                on the NAS. Switch games also need{' '}
+                <span className="font-medium text-slate-300">your own prod.keys</span>, dumped from
+                a console you own. Put it in the{' '}
+                <span className="font-mono text-slate-300">compressatorium/keys</span> folder of
+                your install directory after the install. Its web UI signs in as admin, with the
+                token setup.sh writes to .env as COMPRESSATORIUM_TOKEN.
               </p>
             )}
             {isOptInEnabled(config.ENABLE_ROMARR as string | undefined) && (

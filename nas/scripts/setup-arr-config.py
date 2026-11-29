@@ -2247,6 +2247,8 @@ def configure_romarr(base, config_json, prowlarr_key, qb, sab_key, env=None, rom
         warn("ROMarr: re-run this step once it's up to link Prowlarr and the download clients.")
         note_unreachable()
         return False
+    # Before wait_ready, because setting it stops and starts the container.
+    _romarr_set_decompress_path(config_json, is_optin_enabled(env or {}, 'ENABLE_COMPRESSATORIUM'))
     if not wait_ready("ROMarr", base, rom_key, "/api/v1/config", retries=24):
         note_unreachable()
         return False
@@ -2309,6 +2311,151 @@ def configure_romarr(base, config_json, prowlarr_key, qb, sab_key, env=None, rom
     _romarr_metadata(base, rom_key, env or {})
     all_ok &= _romarr_selftest(base, rom_key)
     return all_ok
+
+
+# ── ROMarr decompression (Compressatorium) ────────────────────────────────────
+
+# The folder ROMarr's batch Decompress works on. Its Tasks page has no field
+# for it, and PUT /api/v1/config drops it: store.update_settings keeps only
+# keys in DEFAULT_SETTINGS, and decompress_path isn't one. ROMarr does keep an
+# unknown key it finds in romarr.json, though (store load merges the file over
+# the defaults), so it goes into the file, with the container stopped.
+_ROMARR_DECOMPRESS_PATH = _ROMARR_LIBRARY_PATH
+
+
+def romarr_decompress_settings(settings, enabled):
+    """The settings dict ROMarr should have, or None when nothing changes.
+
+    With Compressatorium on, decompress_path is our library path. It's what
+    the Tasks button previews (that button always sends dry_run=true) and what
+    romarr-decompress.sh runs with no folder given. With it off, a
+    decompress_path WE set is removed. ROMarr's run_command, which its chat
+    agent calls, runs Decompress for real (dry_run=False) over that path, and
+    with nothing to do the CHD/NSZ half it would unpack only the zip/7z/RAR
+    files across the whole library. A path the user set to something else is
+    theirs and stays either way."""
+    current = settings.get('decompress_path')
+    if enabled:
+        if current:
+            return None
+        return dict(settings, decompress_path=_ROMARR_DECOMPRESS_PATH)
+    if current == _ROMARR_DECOMPRESS_PATH:
+        out = dict(settings)
+        out.pop('decompress_path')
+        return out
+    return None
+
+
+def _romarr_set_decompress_path(config_json, enabled):
+    """Apply romarr_decompress_settings to romarr.json. Returns True when the
+    file is how it should be.
+
+    ROMarr writes its whole settings dict back on every change, from memory,
+    so a write under a running container is lost on its next save. Stop it,
+    re-read (its shutdown may have saved), write, start. Same reason and same
+    order as reading_app_api_setup for Mylar3."""
+    try:
+        with open(config_json, encoding='utf-8') as f:
+            data = json.load(f)
+    except Exception as e:
+        warn(f"ROMarr: couldn't read {config_json} to set its decompress folder ({e}).")
+        return False
+    if romarr_decompress_settings(data.get('settings') or {}, enabled) is None:
+        if enabled:
+            skip("ROMarr: decompress folder")
+        return True
+    # A write under a running ROMarr is lost on its next save while the log
+    # still says ok. So a failed stop skips the write, and the next run
+    # tries again.
+    try:
+        stopped = subprocess.run([CONTAINER_RT, 'stop', 'romarr'], capture_output=True,
+                                 timeout=90, text=True)
+        stop_err = '' if stopped.returncode == 0 else (stopped.stderr or '').strip()[:200] \
+            or f'exit {stopped.returncode}'
+    except Exception as e:
+        stop_err = str(e)
+    if stop_err:
+        warn(f"ROMarr: couldn't stop the container to set its decompress folder ({stop_err}). "
+             "Re-run once it stops cleanly.")
+        return False
+    try:
+        with open(config_json, encoding='utf-8') as f:
+            data = json.load(f)
+        patched = romarr_decompress_settings(data.get('settings') or {}, enabled)
+        if patched is not None:
+            data['settings'] = patched
+            st = os.stat(config_json)
+            tmp = config_json + '.mediarr-tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2)
+            # AttributeError: os.chown doesn't exist off POSIX (the test host).
+            try:
+                os.chown(tmp, st.st_uid, st.st_gid)
+                os.chmod(tmp, st.st_mode & 0o777)
+            except (OSError, AttributeError):
+                pass
+            os.replace(tmp, config_json)
+        ok_write = True
+    except Exception as e:
+        warn(f"ROMarr: couldn't write its decompress folder into {config_json} ({e}).")
+        ok_write = False
+    try:
+        subprocess.run([CONTAINER_RT, 'start', 'romarr'], capture_output=True, timeout=90, text=True)
+    except Exception as e:
+        warn(f"ROMarr: couldn't start the container again ({e}). Start it, then re-run.")
+        return False
+    if ok_write:
+        if enabled:
+            ok(f"ROMarr: decompress folder → {_ROMARR_DECOMPRESS_PATH}")
+        else:
+            ok("ROMarr: decompress folder cleared (Compressatorium is off)")
+    return ok_write
+
+
+def _compressatorium_check(base, token, romarr_on=True):
+    """Ask Compressatorium which tools it can run, with the shared token.
+
+    A 200 proves it's up, that COMPRESSATORIUM_TOKEN (ROMarr's API key for it)
+    is the token it wants, and which tools it has. It's asked over LAN_IP from
+    here, so it doesn't prove ROMarr reaches compressatorium:8080 on the
+    media network. Switch (`nsz`) is the one tool that can't run out of the
+    box, because it needs the user's own prod.keys."""
+    if not token:
+        warn("Compressatorium: COMPRESSATORIUM_TOKEN is empty, so nothing can sign in to it. Re-run setup.")
+        return False
+    req = Request(f"{base}/api/tools", headers={
+        'Authorization': f'Bearer {token}', 'Accept': 'application/json',
+        'User-Agent': 'setup-arr-config/1.0'})
+    data, code = None, None
+    for _ in range(12):
+        try:
+            with urlopen(req, timeout=20) as resp:
+                code = resp.status
+                data = json.loads(resp.read() or b'{}')
+            break
+        except HTTPError as e:
+            code = e.code
+            break
+        except (URLError, OSError):
+            time.sleep(5)
+    if code == 401:
+        warn("Compressatorium refused the token in .env. Restart the compressatorium"
+             + (" and romarr containers" if romarr_on else " container")
+             + " so it picks up COMPRESSATORIUM_TOKEN.")
+        return False
+    if code != 200 or not isinstance(data, dict):
+        warn("Compressatorium didn't answer"
+             + (", so ROMarr's Decompress can't hand it CHD, NSZ or RVZ files yet" if romarr_on else "")
+             + ". Re-run once it's up.")
+        return False
+    available = data.get('available') or []
+    ok(f"Compressatorium: token accepted ({len(available)} tools ready"
+       + (", ROMarr is set to use it)" if romarr_on else ")"))
+    if 'nsz' not in available:
+        info("Compressatorium: Switch (NSZ/XCZ) needs your own prod.keys. Put the file in "
+             "the compressatorium/keys folder of your install directory, then restart "
+             "the compressatorium container.")
+    return True
 
 # ── RomM ──────────────────────────────────────────────────────────────────────
 
@@ -5035,6 +5182,12 @@ def render_homepage_services(env, ip):
     # of writing, and a missing png renders as a broken image.
     if is_optin_enabled(env, 'ENABLE_ROMARR'):
         automation.append(block("ROMarr", f"http://{ip}:49162", "Game ROM automation", "mdi-gamepad-variant"))
+    # Compressatorium works for ROMarr, so it sits beside it. Its login is
+    # admin + COMPRESSATORIUM_TOKEN. The status dot polls /health, the one
+    # route its auth leaves open. Its root answers 401 and would read as down.
+    if is_optin_enabled(env, 'ENABLE_COMPRESSATORIUM'):
+        automation.append(block("Compressatorium", f"http://{ip}:49166", "Game image (de)compression",
+                                "mdi-archive-arrow-up-outline", f"http://{ip}:49166/health"))
     if is_enabled(env, 'ENABLE_BAZARR'):
         automation.append(block("Bazarr",   f"http://{ip}:49153", "Subtitle automation","bazarr.png"))
     automation.append(    block("Prowlarr", f"http://{ip}:49150", "Indexer manager",    "prowlarr.png"))
@@ -6112,6 +6265,14 @@ def main():
             env,
             ROMM_LINK,
         )
+
+    # ── Compressatorium ───────────────────────────────────────────────────────
+    # Nothing to configure inside it: compose hands it the library path and the
+    # token. This checks that ROMarr's token works and which tools are ready.
+    if is_optin_enabled(env, 'ENABLE_COMPRESSATORIUM'):
+        section("Compressatorium")
+        _compressatorium_check(f"http://{LAN_IP}:49166", (env.get('COMPRESSATORIUM_TOKEN') or '').strip(),
+                               romarr_on=is_optin_enabled(env, 'ENABLE_ROMARR'))
 
     # ── Shelfmark ─────────────────────────────────────────────────────────────
     # After Prowlarr and SABnzbd for the same reasons as ROMarr: it needs

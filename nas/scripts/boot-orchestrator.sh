@@ -253,6 +253,9 @@ esac
 case "$(env_val ENABLE_ROMM | tr '[:upper:]' '[:lower:]')" in
     true|1|yes|on) PROFILES+=("romm") ;;
 esac
+case "$(env_val ENABLE_COMPRESSATORIUM | tr '[:upper:]' '[:lower:]')" in
+    true|1|yes|on) PROFILES+=("compressatorium") ;;
+esac
 if [ "${#PROFILES[@]}" -gt 0 ]; then
     export COMPOSE_PROFILES="$(IFS=,; echo "${PROFILES[*]}")"
     log "COMPOSE_PROFILES=$COMPOSE_PROFILES"

@@ -5,7 +5,7 @@ lede: "The Sonarr pattern, pointed at game ROMs, with a Plex for games on top."
 group: "Using your stack"
 order: 12
 ---
-This page covers ROMarr and RomM and how to set them up.
+This page covers ROMarr and RomM and how to set them up, plus Compressatorium for [decompressing games](#decompressing-games).
 
 ROMarr is an *arr for game ROMs. You add a game to its Wanted list. It searches your indexers through Prowlarr, sends the best release to qBittorrent or SABnzbd, and files the finished ROM under `Media/Games/<platform>`.
 
@@ -89,6 +89,44 @@ RomM works without ROMarr too. Copy ROMs into `Media/Games/<platform>` yourself 
 
 Note: we haven't yet checked that every platform folder name ROMarr writes matches the one RomM reads. ROMarr was built against RomM first, so they should line up. If a platform shows up empty in RomM, that's the first thing to look at.
 
+## Decompressing Games
+
+A lot of games arrive compressed. Switch games come as NSZ or XCZ, disc games as CHD, GameCube and Wii games as RVZ. Most emulators read those fine. Some recomps and tools want the plain NSP, XCI, ISO or BIN/CUE instead.
+
+ROMarr unpacks zip, 7z and RAR on its own. For the rest it hands the file to Compressatorium, which we install for you as an opt-in. Tick "Compressatorium" under "Games" on the Configure screen, or set `ENABLE_COMPRESSATORIUM=true` and re-run. Without it, ROMarr skips those files and says so in its report.
+
+### What the Installer Sets Up
+
+- The link to ROMarr - ROMarr gets Compressatorium's address and a token, both generated into `.env` by `setup.sh`. The install log checks that the token works.
+- The same folder in both - `Media/Games` is mounted at `/data/Media/Games` in both containers. ROMarr sends Compressatorium a path. Both have to agree on what it points at.
+- ROMarr's decompress folder - Set to the whole library. ROMarr's own settings page has no field for it.
+- A gentle pace - One job at a time, at low CPU and disk priority. A big CHD won't stall Plex.
+
+Compressatorium has its own web UI on `http://<NAS-IP>:49166` for converting a file by hand. Sign in as `admin` with the `COMPRESSATORIUM_TOKEN` value from `.env`.
+
+### Switch Needs Your Keys
+
+NSZ and XCZ can't be unpacked without `prod.keys` from a Switch you own. None ship with the stack. Copy your file into the `compressatorium/keys` folder of your install directory, then restart the `compressatorium` container. The install log tells you when the keys are missing.
+
+### Running It
+
+ROMarr → Tasks → Decompress is a preview. It lists what would happen to each file across the library and changes nothing. ROMarr makes that button a dry run on purpose, so a stray click can't start hours of work.
+
+The real run is the helper script on the NAS. It's a dry run too unless you add `--apply`. Give it one game, one platform, or nothing for the whole library:
+
+```
+sudo bash /volume1/docker/media/scripts/romarr-decompress.sh "switch/Super Mario Odyssey"
+sudo bash /volume1/docker/media/scripts/romarr-decompress.sh --apply "switch/Super Mario Odyssey"
+sudo bash /volume1/docker/media/scripts/romarr-decompress.sh --apply switch
+sudo bash /volume1/docker/media/scripts/romarr-decompress.sh --apply
+```
+
+The folder is relative to `Media/Games`, or a full path under it. The script refuses anything outside `Media/Games`. It prints a line per file and a count at the end. Add `--json` for ROMarr's full report.
+
+It keeps the compressed originals. You'll have both copies until you clean up. Add `--delete-originals` to have ROMarr remove a file once every output from it matched an entry in ROMarr's DATs. A game with no DAT match keeps its original.
+
+Note: we've built this against ROMarr's and Compressatorium's source, not yet against a live NAS. If a decompress fails, the install log and the script's report are the first places to look.
+
 ## Or Just Drop Files In
 
 `Media/Games` works as a plain folder whether or not ROMarr is doing the finding:
@@ -107,3 +145,5 @@ ROMarr can also file into Gaseous or Retrom, under its own Settings → Librarie
 - RomM's tile is grey - RomM waits for its database, then runs its migrations, on first boot. That takes a minute or two. Re-check before you go digging.
 - RomM shows a setup screen instead of a login - The installer couldn't create the admin, and the install log says why. Usually `ARR_PASSWORD` is shorter than 6 characters. Create the admin on that screen, then link ROMarr to it under ROMarr → Settings → Libraries.
 - A game is in `Media/Games` but not in RomM - Its folder name probably isn't one RomM knows. Rename the platform folder to RomM's short name, or map the folder to a platform in RomM's library settings.
+- Decompress in Tasks ends immediately - That button only previews. With no decompress folder set it has nothing to preview, so turn Compressatorium on and re-run. To decompress for real, use `romarr-decompress.sh --apply`. For Switch games, check that `prod.keys` is in `compressatorium/keys`.
+- The install log says Compressatorium refused ROMarr's token - Restart both containers so they read the same `COMPRESSATORIUM_TOKEN` from `.env`.

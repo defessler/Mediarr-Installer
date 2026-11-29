@@ -6,6 +6,7 @@
 - [ ] [Redact env secrets from the install log](docs/todo/redact-env-values-in-logs.md)
 - [ ] [Verify ROMarr on a live NAS](docs/todo/verify-romarr-on-a-live-nas.md)
 - [ ] [Verify RomM on a live NAS](docs/todo/verify-romm-on-a-live-nas.md)
+- [ ] [Verify Compressatorium on a live NAS](docs/todo/verify-compressatorium-on-a-live-nas.md)
 - [ ] [Verify Shelfmark on a live NAS](docs/todo/verify-shelfmark-on-a-live-nas.md)
 - [ ] [Verify ReadMeABook on a live NAS](docs/todo/verify-readmeabook-on-a-live-nas.md)
 

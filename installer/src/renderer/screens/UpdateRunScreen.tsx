@@ -569,6 +569,7 @@ is_optin ENABLE_AUDIOBOOKSHELF && P+=("audiobookshelf")
 is_optin ENABLE_READMEABOOK && P+=("readmeabook")
 is_optin ENABLE_ROMARR && P+=("romarr")
 is_optin ENABLE_ROMM && P+=("romm")
+is_optin ENABLE_COMPRESSATORIUM && P+=("compressatorium")
 [ "\${#P[@]}" -gt 0 ] && export COMPOSE_PROFILES="$(IFS=,; echo "\${P[*]}")"
 
 echo "[wizard-update] compose files: $FILES"
@@ -789,6 +790,7 @@ is_optin ENABLE_AUDIOBOOKSHELF && P+=("audiobookshelf")
 is_optin ENABLE_READMEABOOK && P+=("readmeabook")
 is_optin ENABLE_ROMARR && P+=("romarr")
 is_optin ENABLE_ROMM && P+=("romm")
+is_optin ENABLE_COMPRESSATORIUM && P+=("compressatorium")
 [ "\${#P[@]}" -gt 0 ] && export COMPOSE_PROFILES="$(IFS=,; echo "\${P[*]}")"
 export COMPOSE_PROGRESS=plain COMPOSE_ANSI=never DOCKER_CLI_HINTS=false
 docker compose $FILES --progress plain --ansi never up -d`

@@ -565,6 +565,8 @@ is_optin_enabled ENABLE_READMEABOOK && PROFILES+=("readmeabook")
 is_optin_enabled ENABLE_ROMARR && PROFILES+=("romarr")
 # Game library (RomM, plus its MariaDB) is OPT-IN too. One profile starts both.
 is_optin_enabled ENABLE_ROMM && PROFILES+=("romm")
+# Compressatorium (game image decompression for ROMarr) is OPT-IN too.
+is_optin_enabled ENABLE_COMPRESSATORIUM && PROFILES+=("compressatorium")
 if [ ${#PROFILES[@]} -gt 0 ]; then
     export COMPOSE_PROFILES="$(IFS=,; echo "${PROFILES[*]}")"
     echo "  Services enabled: ${COMPOSE_PROFILES//,/, } (+ prowlarr always on)"
@@ -597,6 +599,43 @@ if is_optin_enabled ENABLE_SOULSEEK && [ -z "$(env_val SLSKD_API_KEY)" ]; then
         echo "    Set SLSKD_API_KEY to any 16–255 random characters in .env and re-run."
     fi
     unset _slskd_key
+fi
+
+# Compressatorium: the token both ends share, and the URL ROMarr reaches it
+# at. Same pattern as the slskd key above, and for the same reason: both
+# containers read them from .env at `compose up`, so they have to be in .env
+# before it. A rotated token is harmless here (both containers get the new
+# one on the same `up`), but it's minted only when blank so a re-run doesn't
+# bounce two containers for nothing.
+#
+# COMPRESSATORIUM_URL is derived, never typed: http://compressatorium:8080
+# while the service is on, blank while it's off. Blank matters. ROMarr's env
+# setting beats its own plugin setting, so a stale URL would point ROMarr at
+# a container that isn't there and hide a Compressatorium the user runs
+# themselves.
+set_env_line() {
+    if grep -q "^$1=" "$ENV_FILE"; then
+        sed -i "s|^$1=.*|$1=$2|" "$ENV_FILE"
+    else
+        echo "$1=$2" >> "$ENV_FILE"
+    fi
+}
+if is_optin_enabled ENABLE_COMPRESSATORIUM; then
+    if [ -z "$(env_val COMPRESSATORIUM_TOKEN)" ]; then
+        _cz_token="$(openssl rand -hex 24 2>/dev/null \
+            || head -c 24 /dev/urandom 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+        if [ -n "$_cz_token" ]; then
+            set_env_line COMPRESSATORIUM_TOKEN "$_cz_token"
+            echo "  Generated the Compressatorium token (saved to .env as COMPRESSATORIUM_TOKEN)."
+        else
+            echo "  ⚠ Couldn't generate a Compressatorium token. Set COMPRESSATORIUM_TOKEN in .env and re-run."
+        fi
+        unset _cz_token
+    fi
+    [ "$(env_val COMPRESSATORIUM_URL)" = "http://compressatorium:8080" ] \
+        || set_env_line COMPRESSATORIUM_URL "http://compressatorium:8080"
+else
+    [ -z "$(env_val COMPRESSATORIUM_URL)" ] || set_env_line COMPRESSATORIUM_URL ""
 fi
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -759,6 +798,7 @@ stop_disabled_services() {
         "romarr:ENABLE_ROMARR"
         "romm:ENABLE_ROMM"
         "romm-db:ENABLE_ROMM"
+        "compressatorium:ENABLE_COMPRESSATORIUM"
     )
     local pair container flag stopped=0
     for pair in "${pairs[@]}"; do
@@ -776,7 +816,8 @@ stop_disabled_services() {
            || [ "$flag" = "ENABLE_MYLAR" ] || [ "$flag" = "ENABLE_SHELFMARK" ] \
            || [ "$flag" = "ENABLE_LAZYLIBRARIAN" ] \
            || [ "$flag" = "ENABLE_AUDIOBOOKSHELF" ] || [ "$flag" = "ENABLE_READMEABOOK" ] \
-           || [ "$flag" = "ENABLE_ROMARR" ] || [ "$flag" = "ENABLE_ROMM" ]; then
+           || [ "$flag" = "ENABLE_ROMARR" ] || [ "$flag" = "ENABLE_ROMM" ] \
+           || [ "$flag" = "ENABLE_COMPRESSATORIUM" ]; then
             is_optin_enabled "$flag" && continue
         else
             is_enabled "$flag" && continue
@@ -980,6 +1021,8 @@ check_port_conflicts() {
     # RomM (opt-in): published host port 49165 (container 8080). romm-db
     # publishes nothing.
     is_optin_enabled ENABLE_ROMM && pairs+=("romm:49165")
+    # Compressatorium (opt-in): published host port 49166 (container 8080).
+    is_optin_enabled ENABLE_COMPRESSATORIUM && pairs+=("compressatorium:49166")
     # Snapshot the listening sockets ONCE, up front. netstat is NOT
     # installed by default on Debian-12 / UGREEN UGOS (net-tools is a
     # separate package), so the old per-port `netstat -lnt 2>/dev/null`
@@ -1140,6 +1183,7 @@ wait_for_services() {
     # RomM waits on romm-db's healthcheck before compose starts it, so romm-db
     # is listed first and the pair read "running" together once MariaDB is up.
     is_optin_enabled ENABLE_ROMM && services="$services romm-db romm"
+    is_optin_enabled ENABLE_COMPRESSATORIUM && services="$services compressatorium"
 
     echo ""
     echo "  Waiting for containers to become healthy..."

@@ -1170,6 +1170,15 @@ services:
       # asks RomM to scan each import.
       - LIBRARY_KIND=folder
       - LIBRARY_PATH=/data/Media/Games
+      # Where ROMarr's batch Decompress sends CHD, RVZ, NSZ and the other
+      # compressed images. Read from env on every start (not seeded once),
+      # and env beats ROMarr's own plugin setting. setup.sh keeps
+      # COMPRESSATORIUM_URL in .env set to http://compressatorium:8080 while
+      # ENABLE_COMPRESSATORIUM is on and blank while it's off, so a blank here
+      # leaves room for a Compressatorium you run yourself. The token is the
+      # one the compressatorium service below requires.
+      - COMPRESSATORIUM_URL=${COMPRESSATORIUM_URL:-}
+      - COMPRESSATORIUM_API_KEY=${COMPRESSATORIUM_TOKEN:-}
     ports:
       - ${LAN_IP}:49162:6868
     volumes:
@@ -1179,6 +1188,58 @@ services:
       # qBit's /downloads and SABnzbd's /data/complete are remote path
       # mappings setup-arr-config.py adds, exactly as it does for Sonarr.
       - ${DATA_ROOT}:/data
+    logging: *logging
+    restart: unless-stopped
+
+  # Compressatorium (opt-in): converts compressed game images back to what an
+  # emulator or a recomp wants, and the other way. NSZ/XCZ to NSP/XCI for
+  # Switch, CHD to ISO or BIN/CUE, RVZ to ISO, CSO, Z3DS and more. ROMarr's
+  # batch Decompress hands those formats to it (see COMPRESSATORIUM_URL on the
+  # romarr service). It has its own web UI too, for converting one game.
+  #
+  # Same path as ROMarr, on purpose. ROMarr sends it paths as ROMarr sees them,
+  # /data/Media/Games/..., so the library is mounted at exactly that path here,
+  # and COMPRESSATORIUM_VOLUMES names it so auto-discovery doesn't register
+  # /data/Media as a volume instead.
+  #
+  # Auth is ON. Its web UI can rewrite files in your library, and it would
+  # otherwise be open to the whole LAN. The token is COMPRESSATORIUM_TOKEN in
+  # .env (setup.sh generates it), the username is admin, and ROMarr gets the
+  # same token as its API key.
+  #
+  # No `deploy:` CPU limits, unlike upstream's example: DSM's kernel has no CPU
+  # CFS bandwidth control and the container refuses to start with them. The
+  # nice/ionice settings keep a long conversion from starving the media server.
+  compressatorium:
+    image: pacnpal/compressatorium:latest
+    container_name: compressatorium
+    profiles: ["compressatorium"]
+    networks: [media]
+    security_opt: *security
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - CHD_MODE=webui
+      - COMPRESSATORIUM_VOLUMES=/data/Media/Games
+      - COMPRESSATORIUM_ENABLE_AUTH=true
+      - COMPRESSATORIUM_AUTH_TOKEN=${COMPRESSATORIUM_TOKEN:-}
+      # Your own prod.keys go in ${INSTALL_DIR}/compressatorium/keys. None
+      # ship with the image, and the Switch tool stays hidden until they're
+      # there.
+      - SWITCH_KEYS=/keys
+      - MAX_CONCURRENT_JOBS=1
+      - COMPRESSATORIUM_TOOL_NICE=10
+      - COMPRESSATORIUM_TOOL_IOPRIO_CLASS=2
+      - COMPRESSATORIUM_TOOL_IOPRIO_LEVEL=6
+    ports:
+      - ${LAN_IP}:49166:8080
+    volumes:
+      - ${INSTALL_DIR}/compressatorium/config:/config
+      - ${INSTALL_DIR}/compressatorium/keys:/keys:ro
+      # Writable: decompressed output lands beside its source.
+      - ${DATA_ROOT}/Media/Games:/data/Media/Games
+    # The image has its own HEALTHCHECK on /health, so none here.
     logging: *logging
     restart: unless-stopped
 

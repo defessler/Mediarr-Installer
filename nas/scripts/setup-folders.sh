@@ -153,6 +153,11 @@ CONFIG_DIRS=(
     "$INSTALL_DIR/romm/config"
     "$INSTALL_DIR/romm/bios"
     "$INSTALL_DIR/romm/redis-data"
+    # Compressatorium (opt-in). Its entrypoint chowns /config itself, but
+    # pre-creating keeps the bind source from starting out root-owned. keys is
+    # where the user drops their own Switch prod.keys. It's mounted read-only.
+    "$INSTALL_DIR/compressatorium/config"
+    "$INSTALL_DIR/compressatorium/keys"
 )
 
 # ── Media and download directories ────────────────────────────────────────────

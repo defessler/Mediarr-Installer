@@ -74,6 +74,9 @@ function run(opts: {
     "ns['section'] = lambda t: None",
     "ns['is_optin_enabled'] = lambda env, k: str(env.get(k, '')).strip().lower() in ('true', '1', 'yes', 'on')",
     "ns['wait_ready'] = lambda *a, **k: True",
+    // Stops and restarts the container to edit romarr.json on disk, which
+    // romarr-decompress.test.ts pins on its own.
+    "ns['_romarr_set_decompress_path'] = lambda *a, **k: True",
     "def _unreach(): counts['unreachable'] += 1",
     "ns['note_unreachable'] = _unreach",
     `ROM_KEY = json.loads(${JSON.stringify(JSON.stringify(opts.romKey === undefined ? 'ROMKEY' : opts.romKey))})`,
