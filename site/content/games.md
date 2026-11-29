@@ -47,7 +47,7 @@ This is the one part the installer can't do alone. ROMarr gets covers, descripti
 
 Give the installer whichever keys you have, under Games on the Configure screen, and it writes them into ROMarr:
 
-- `ROMARR_RAWG_KEY` - RAWG. The one to start with. The key is [free](https://rawg.io/apiv2) with no approval step.
+- `ROMARR_RAWG_KEY` - RAWG. The key is [free](https://rawg.io/apiv2), but RAWG asks you to describe what you'll use it for before it hands one out. "A self-hosted game library on my home NAS" is an honest answer.
 - `ROMARR_IGDB_CLIENT_ID` and `ROMARR_IGDB_CLIENT_SECRET` - IGDB. Both come from a [Twitch developer application](https://dev.twitch.tv/console/apps), and it needs both.
 - `ROMARR_STEAMGRIDDB_KEY` - SteamGridDB. Box art only, for games the others had no cover for.
 

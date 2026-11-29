@@ -1713,7 +1713,7 @@ export function ConfigureScreen() {
               <Field
                 label="RAWG API key"
                 k="ROMARR_RAWG_KEY"
-                placeholder="Optional. The easy one: free, no approval"
+                placeholder="Optional. Free, but RAWG asks what it's for"
               />
             )}
             <div className="grid grid-cols-2 gap-4">
